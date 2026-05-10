@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>RoomChat</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;700;900&family=DM+Mono:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet"/>
+  <style>
+    /* ── Base ─────────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:       #0e0d0c;
+      --surface:  #161513;
+      --raised:   #1d1b18;
+      --border:   #2a2724;
+      --coral:    #ff5c35;
+      --coral-d:  #cc4020;
+      --amber:    #ffb830;
+      --text:     #ede8e1;
+      --muted:    #5a5450;
+      --sys:      #ffb830;
+      --own-bg:   #1a1018;
+      --own-bd:   #3a1f2e;
+      --r:        8px;
+      --display:  'Unbounded', sans-serif;
+      --mono:     'DM Mono', monospace;
+    }
+
+    html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--mono); font-size: 13.5px; }
+
+    /* Subtle warm vignette */
+    body::after {
+      content: '';
+      position: fixed; inset: 0; pointer-events: none;
+      background: radial-gradient(ellipse at 50% 100%, rgba(255,92,53,.04) 0%, transparent 70%);
+    }
+
+    /* ── Utilities ───────────────────────────────────────────── */
+    .screen { display: none; width: 100vw; height: 100vh; }
+    .screen.active { display: flex; }
+
+    input, textarea {
+      width: 100%; background: var(--raised); border: 1px solid var(--border);
+      border-radius: var(--r); padding: 11px 14px; color: var(--text);
+      font-family: var(--mono); font-size: 13.5px; outline: none;
+      transition: border-color .18s;
+    }
+    input:focus, textarea:focus { border-color: var(--coral); }
+    input::placeholder, textarea::placeholder { color: var(--muted); }
+
+    button {
+      border: none; border-radius: var(--r); cursor: pointer;
+      font-family: var(--mono); font-size: 13px; font-weight: 500;
+      transition: opacity .15s, transform .1s; white-space: nowrap;
+    }
+    button:hover  { opacity: .85; }
+    button:active { transform: scale(.97); }
+    button:disabled { opacity: .35; cursor: default; transform: none; }
+
+    .btn-coral   { background: var(--coral); color: #fff; padding: 12px 22px; }
+    .btn-ghost   { background: transparent; border: 1px solid var(--border); color: var(--text); padding: 11px 18px; }
+    .btn-ghost:hover { border-color: var(--coral); color: var(--coral); }
+
+    .err { font-size: 11.5px; color: #ff5c5c; min-height: 15px; margin-top: 2px; }
+
+    /* ── Spinner ─────────────────────────────────────────────── */
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .spin {
+      display: inline-block; width: 14px; height: 14px;
+      border: 2px solid var(--border); border-top-color: var(--coral);
+      border-radius: 50%; animation: spin .65s linear infinite; vertical-align: middle;
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       LOBBY
+    ══════════════════════════════════════════════════════════ */
+    #lobby {
+      flex-direction: column; align-items: center; justify-content: center;
+      gap: 48px; padding: 24px;
+      animation: fadeUp .35s ease;
+    }
+
+    .brand { text-align: center; }
+
+    .brand-name {
+      font-family: var(--display); font-size: clamp(2rem, 7vw, 3.8rem);
+      font-weight: 900; letter-spacing: -2px; color: var(--text); line-height: 1;
+    }
+
+    .brand-name em { color: var(--coral); font-style: normal; }
+
+    .brand-sub {
+      margin-top: 10px; font-size: 11px; letter-spacing: 3px;
+      text-transform: uppercase; color: var(--muted);
+    }
+
+    /* Two-card grid */
+    .lobby-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+      width: 100%; max-width: 600px;
+    }
+    @media (max-width: 520px) { .lobby-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 12px; padding: 26px; display: flex;
+      flex-direction: column; gap: 14px; transition: border-color .2s;
+    }
+    .card:hover { border-color: #3a3632; }
+
+    .card-eyebrow { font-size: 10px; letter-spacing: 2.5px; text-transform: uppercase; color: var(--muted); }
+    .card-title   { font-family: var(--display); font-size: 1.15rem; font-weight: 700; color: var(--text); line-height: 1.2; }
+
+    /* Big code input */
+    #join-code {
+      font-size: 1.4rem; letter-spacing: 5px; text-align: center;
+      text-transform: uppercase; font-weight: 500;
+    }
+
+    /* ══════════════════════════════════════════════════════════
+       CHAT SCREEN
+    ══════════════════════════════════════════════════════════ */
+    #chat { flex-direction: column; }
+
+    /* Header */
+    .header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 11px 18px; background: var(--surface); border-bottom: 1px solid var(--border);
+      flex-shrink: 0; gap: 10px; flex-wrap: wrap;
+    }
+
+    .header-left { display: flex; align-items: center; gap: 14px; }
+
+    .h-logo { font-family: var(--display); font-size: 1rem; font-weight: 700; color: var(--text); }
+    .h-logo em { color: var(--coral); font-style: normal; }
+
+    /* Room code badge */
+    .code-badge {
+      display: flex; align-items: center; gap: 8px;
+      background: var(--raised); border: 1px solid var(--border);
+      border-radius: 6px; padding: 5px 12px;
+    }
+
+    .code-label  { font-size: 10px; color: var(--muted); letter-spacing: 1.5px; text-transform: uppercase; }
+    #room-code   { font-size: 14px; font-weight: 500; letter-spacing: 4px; color: var(--coral); }
+
+    .icon-btn {
+      background: none; border: none; color: var(--muted); padding: 3px 5px;
+      border-radius: 4px; font-size: 15px; cursor: pointer; transition: color .15s;
+    }
+    .icon-btn:hover  { color: var(--coral); opacity: 1; }
+    .icon-btn.active { color: var(--coral); }
+
+    .header-right { display: flex; align-items: center; gap: 10px; }
+
+    /* Online pill */
+    .online-pill {
+      display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
+      background: var(--raised); border: 1px solid var(--border);
+      border-radius: 20px; padding: 4px 12px;
+    }
+
+    @keyframes pulse { 0%,100% { opacity:1 } 50% { opacity:.3 } }
+    .pulse-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--coral); animation: pulse 2.2s infinite; }
+
+    /* Messages area */
+    #messages {
+      flex: 1; overflow-y: auto; padding: 18px 20px;
+      display: flex; flex-direction: column; gap: 7px;
+      scroll-behavior: smooth;
+    }
+    #messages::-webkit-scrollbar { width: 3px; }
+    #messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    /* Empty state */
+    .empty {
+      flex: 1; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 8px;
+      color: var(--muted); font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase;
+      pointer-events: none;
+    }
+    .empty-icon { font-size: 2rem; opacity: .3; }
+
+    /* System message */
+    .sys { text-align: center; font-size: 11px; color: var(--sys); padding: 3px 0; opacity: .8; }
+    .sys::before { content: '—  '; }
+    .sys::after  { content: '  —'; }
+
+    /* Chat bubble */
+    @keyframes msgIn { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:none; } }
+
+    .bubble-wrap {
+      display: flex; flex-direction: column; gap: 3px;
+      max-width: 75%; animation: msgIn .17s ease;
+    }
+    .bubble-wrap.me  { align-self: flex-end; align-items: flex-end; }
+    .bubble-wrap.them { align-self: flex-start; }
+
+    .bubble-meta {
+      display: flex; gap: 8px; align-items: baseline; font-size: 11px;
+    }
+    .b-name { font-weight: 500; color: var(--coral-d); }
+    .bubble-wrap.me .b-name { color: #9b72cf; }
+    .b-time { color: var(--muted); }
+
+    .bubble {
+      background: var(--raised); border: 1px solid var(--border);
+      border-radius: 9px; padding: 9px 13px; line-height: 1.6;
+      word-break: break-word; color: var(--text);
+    }
+    .bubble-wrap.me .bubble { background: var(--own-bg); border-color: var(--own-bd); }
+
+    /* Typing indicator */
+    #typing-row { min-height: 18px; padding: 0 20px 2px; font-size: 11.5px; color: var(--muted); font-style: italic; }
+
+    /* Input bar */
+    .input-bar {
+      padding: 12px 18px; background: var(--surface);
+      border-top: 1px solid var(--border); display: flex; gap: 10px; align-items: flex-end;
+    }
+
+    #msg-input {
+      flex: 1; resize: none; overflow-y: hidden; min-height: 42px; max-height: 110px;
+      line-height: 1.55; border-radius: 8px;
+    }
+
+    #send-btn { height: 42px; padding: 0 20px; background: var(--coral); color: #fff; font-weight: 600; }
+
+    /* ── Toast ──────────────────────────────────────────────── */
+    #toast {
+      position: fixed; bottom: 20px; left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      background: var(--text); color: var(--bg);
+      font-weight: 500; font-size: 12.5px;
+      padding: 7px 18px; border-radius: 20px;
+      opacity: 0; pointer-events: none;
+      transition: opacity .2s, transform .2s; z-index: 999;
+    }
+    #toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* ── Reconnect banner ───────────────────────────────────── */
+    #reconnect-banner {
+      display: none; position: fixed; top: 0; left: 0; right: 0;
+      background: var(--amber); color: #111; font-size: 12px;
+      font-weight: 600; text-align: center; padding: 6px; z-index: 998;
+      letter-spacing: .5px;
+    }
+    #reconnect-banner.show { display: block; }
+
+    /* ── Animations ─────────────────────────────────────────── */
+    @keyframes fadeUp { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+
+    @media (max-width: 420px) {
+      .bubble-wrap { max-width: 92%; }
+      .code-label  { display: none; }
+      .h-logo      { font-size: .9rem; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════
+     LOBBY
+═══════════════════════════════════════════ -->
+<div id="lobby" class="screen active">
+  <div class="brand">
+    <div class="brand-name">Room<em>Chat</em></div>
+    <div class="brand-sub">Anonymous · Instant · Ephemeral</div>
+  </div>
+
+  <div class="lobby-grid">
+    <!-- Create -->
+    <div class="card">
+      <div class="card-eyebrow">Start fresh</div>
+      <div class="card-title">Create a room</div>
+      <input id="create-name" type="text" placeholder="Your name (optional)" maxlength="24" autocomplete="off"/>
+      <button class="btn-coral" id="create-btn">Create Room →</button>
+      <div class="err" id="create-err"></div>
+    </div>
+
+    <!-- Join -->
+    <div class="card">
+      <div class="card-eyebrow">Have a code?</div>
+      <div class="card-title">Join a room</div>
+      <input id="join-code" type="text" placeholder="XXXXXX" maxlength="6" autocomplete="off" spellcheck="false"/>
+      <input id="join-name"  type="text" placeholder="Your name (optional)" maxlength="24" autocomplete="off"/>
+      <button class="btn-ghost" id="join-btn">Join Room →</button>
+      <div class="err" id="join-err"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     CHAT
+═══════════════════════════════════════════ -->
+<div id="chat" class="screen">
+
+  <div class="header">
+    <div class="header-left">
+      <div class="h-logo">Room<em>Chat</em></div>
+      <div class="code-badge">
+        <span class="code-label">Room</span>
+        <span id="room-code">——————</span>
+        <button class="icon-btn" id="copy-btn" title="Copy code">⎘</button>
+      </div>
+    </div>
+    <div class="header-right">
+      <div class="online-pill">
+        <div class="pulse-dot"></div>
+        <span id="user-count">0</span>&thinsp;online
+      </div>
+      <button class="btn-ghost" id="leave-btn" style="padding:6px 14px;font-size:12px;">Leave</button>
+    </div>
+  </div>
+
+  <div id="messages">
+    <div class="empty" id="empty-state">
+      <div class="empty-icon">💬</div>
+      <span>No messages yet</span>
+    </div>
+  </div>
+
+  <div id="typing-row"></div>
+
+  <div class="input-bar">
+    <textarea id="msg-input" placeholder="Message…" rows="1" maxlength="400"></textarea>
+    <button id="send-btn" class="btn-coral" disabled>Send</button>
+  </div>
+</div>
+
+<!-- Toast + Reconnect banner -->
+<div id="toast"></div>
+<div id="reconnect-banner" class="show">⟳ Reconnecting…</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+'use strict';
+
+// ── Socket ─────────────────────────────────────────────────────────────────
+const socket = io({
+  transports: ['polling', 'websocket'],
+  reconnectionAttempts: 10,
+  reconnectionDelay: 1500,
+});
+
+// ── State ──────────────────────────────────────────────────────────────────
+let myName = '';
+let myRoom = '';
+let msgCount = 0;
+
+// Persist session for reconnect
+const SS = sessionStorage;
+
+// ── DOM refs ───────────────────────────────────────────────────────────────
+const $ = (id) => document.getElementById(id);
+const lobbyEl    = $('lobby');
+const chatEl     = $('chat');
+const messagesEl = $('messages');
+const emptyEl    = $('empty-state');
+const msgInput   = $('msg-input');
+const sendBtn    = $('send-btn');
+const userCount  = $('user-count');
+const roomCode   = $('room-code');
+const typingRow  = $('typing-row');
+const banner     = $('reconnect-banner');
+const toastEl    = $('toast');
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+function show(id) {
+  lobbyEl.classList.toggle('active', id === 'lobby');
+  chatEl.classList.toggle('active',  id === 'chat');
+}
+
+function setErr(id, msg) { $(id).textContent = msg; }
+function clrErr(id)      { $(id).textContent = ''; }
+
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;');
+}
+
+function fmt(ts) {
+  return new Date(ts).toLocaleTimeString([], { hour:'2-digit', minute:'2-digit' });
+}
+
+let toastTimer;
+function toast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2000);
+}
+
+// ── Enter chat ─────────────────────────────────────────────────────────────
+function enterChat(code, name) {
+  myName = name; myRoom = code;
+  SS.setItem('rc_room', code);
+  SS.setItem('rc_name', name);
+  roomCode.textContent = code;
+  sendBtn.disabled = false;
+  msgCount = 0;
+  emptyEl.style.display = '';
+  messagesEl.innerHTML = '';
+  messagesEl.appendChild(emptyEl);
+  show('chat');
+  msgInput.focus();
+}
+
+// ── Create room ────────────────────────────────────────────────────────────
+$('create-btn').addEventListener('click', () => {
+  clrErr('create-err');
+  const name = $('create-name').value.trim();
+  setBtnLoading('create-btn', true);
+
+  socket.emit('room:create', {}, (res) => {
+    setBtnLoading('create-btn', false);
+    if (!res.ok) return setErr('create-err', res.error || 'Failed.');
+    doJoin(res.code, name, 'create-err');
+  });
+});
+
+$('create-name').addEventListener('keydown', e => e.key === 'Enter' && $('create-btn').click());
+
+// ── Join room ──────────────────────────────────────────────────────────────
+$('join-btn').addEventListener('click', () => {
+  clrErr('join-err');
+  const code = $('join-code').value.trim().toUpperCase();
+  const name = $('join-name').value.trim();
+  if (code.length < 4) return setErr('join-err', 'Enter a valid room code.');
+  setBtnLoading('join-btn', true);
+  doJoin(code, name, 'join-err');
+});
+
+$('join-code').addEventListener('input', function () { this.value = this.value.toUpperCase(); });
+$('join-code').addEventListener('keydown', e => e.key === 'Enter' && $('join-btn').click());
+$('join-name').addEventListener('keydown', e => e.key === 'Enter' && $('join-btn').click());
+
+function doJoin(code, name, errId) {
+  socket.emit('room:join', { code, name: name || undefined }, (res) => {
+    setBtnLoading(errId === 'create-err' ? 'create-btn' : 'join-btn', false);
+    if (!res.ok) return setErr(errId, res.error);
+    enterChat(res.code, res.name);
+  });
+}
+
+function setBtnLoading(id, loading) {
+  const btn = $(id);
+  if (loading) {
+    btn.dataset.label = btn.textContent;
+    btn.innerHTML = '<span class="spin"></span>';
+    btn.disabled = true;
+  } else {
+    btn.textContent = btn.dataset.label || btn.textContent;
+    btn.disabled = false;
+  }
+}
+
+// ── Leave ──────────────────────────────────────────────────────────────────
+$('leave-btn').addEventListener('click', () => {
+  SS.removeItem('rc_room');
+  SS.removeItem('rc_name');
+  myRoom = ''; myName = '';
+  sendBtn.disabled = true;
+  show('lobby');
+});
+
+// ── Copy room code ─────────────────────────────────────────────────────────
+$('copy-btn').addEventListener('click', () => {
+  if (!myRoom) return;
+  navigator.clipboard.writeText(myRoom)
+    .then(() => { $('copy-btn').classList.add('active'); toast('Code copied!'); })
+    .catch(() => toast('Copy failed'));
+  setTimeout(() => $('copy-btn').classList.remove('active'), 1400);
+});
+
+// ── Chat input ─────────────────────────────────────────────────────────────
+let typingActive = false;
+let typingOff;
+
+msgInput.addEventListener('input', () => {
+  autoResize();
+  // Typing indicator
+  if (!typingActive) { typingActive = true; socket.emit('chat:typing', true); }
+  clearTimeout(typingOff);
+  typingOff = setTimeout(() => { typingActive = false; socket.emit('chat:typing', false); }, 2000);
+});
+
+msgInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+});
+
+$('send-btn').addEventListener('click', sendMessage);
+
+function sendMessage() {
+  const text = msgInput.value.trim();
+  if (!text) return;
+  socket.emit('chat:message', text);
+  msgInput.value = '';
+  autoResize();
+  // Stop typing indicator
+  clearTimeout(typingOff);
+  if (typingActive) { typingActive = false; socket.emit('chat:typing', false); }
+}
+
+function autoResize() {
+  msgInput.style.height = 'auto';
+  msgInput.style.height = Math.min(msgInput.scrollHeight, 110) + 'px';
+}
+
+// ── Socket events ──────────────────────────────────────────────────────────
+socket.on('chat:message', (msg) => { addBubble(msg); scrollBottom(); });
+socket.on('chat:system',  (text) => { addSystem(text); scrollBottom(); });
+socket.on('room:count',   (n)    => { userCount.textContent = n; });
+
+// Typing indicator — track multiple typers
+const typers = new Set();
+let typingClear;
+socket.on('chat:typing', ({ name, isTyping }) => {
+  isTyping ? typers.add(name) : typers.delete(name);
+  clearTimeout(typingClear);
+  if (typers.size === 0) { typingRow.textContent = ''; return; }
+  const list = [...typers].slice(0, 3).join(', ');
+  typingRow.textContent = `${list} ${typers.size === 1 ? 'is' : 'are'} typing…`;
+  typingClear = setTimeout(() => { typers.clear(); typingRow.textContent = ''; }, 4000);
+});
+
+// ── Reconnect handling ─────────────────────────────────────────────────────
+socket.on('connect', () => {
+  banner.classList.remove('show');
+  const code = SS.getItem('rc_room');
+  const name = SS.getItem('rc_name');
+  // Auto-rejoin if we were in a room
+  if (code && name && chatEl.classList.contains('active')) {
+    socket.emit('room:join', { code, name }, (res) => {
+      if (res.ok) { myRoom = res.code; myName = res.name; roomCode.textContent = res.code; }
+      else { show('lobby'); toast('Room expired — please create a new one.'); }
+    });
+  }
+});
+
+socket.on('disconnect', () => banner.classList.add('show'));
+socket.on('connect_error', () => banner.classList.add('show'));
+
+// ── Render helpers ─────────────────────────────────────────────────────────
+function addBubble({ name, text, ts }) {
+  if (msgCount === 0) emptyEl.remove();
+  msgCount++;
+
+  const isMe = name === myName;
+  const wrap = document.createElement('div');
+  wrap.className = `bubble-wrap ${isMe ? 'me' : 'them'}`;
+  wrap.innerHTML = `
+    <div class="bubble-meta">
+      <span class="b-name">${esc(name)}</span>
+      <span class="b-time">${fmt(ts)}</span>
+    </div>
+    <div class="bubble">${esc(text)}</div>`;
+  messagesEl.appendChild(wrap);
+}
+
+function addSystem(text) {
+  if (msgCount === 0) emptyEl.remove();
+  msgCount++;
+  const el = document.createElement('div');
+  el.className = 'sys';
+  el.textContent = text;
+  messagesEl.appendChild(el);
+}
+
+function scrollBottom() {
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+}
+</script>
+</body>
+</html>
